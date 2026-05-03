@@ -1,0 +1,85 @@
+# ============================================================
+# Inbox Processor — Configuration
+# ============================================================
+# Copy this file as config.local.yaml to override without
+# affecting git. Local config is merged on top of this one.
+# ============================================================
+
+# --- Vault layout ---
+vault:
+  inbox: "00_Inbox"
+  processed: "00_Inbox/_processed"
+  failed: "00_Inbox/_failed"
+
+# --- Claude API ---
+api:
+  model: "claude-sonnet-4-5-20250929"
+  max_tokens: 16384
+  max_retries: 3
+  retry_delay_sec: 2
+
+# --- File handling ---
+files:
+  max_pdf_chars: 80000
+  max_image_size_mb: 20
+  skip: ["README.md", ".gitkeep", ".DS_Store", "Thumbs.db"]
+  supported_images: [".png", ".jpg", ".jpeg", ".webp", ".gif"]
+  supported_text: [".txt", ".md", ".csv", ".json", ".xml", ".html"]
+  supported_pdf: [".pdf"]
+
+# --- Google Drive ---
+gdrive:
+  folder_url: "https://drive.google.com/drive/folders/1xt3kVK0hBh9BA9rdBZkUfrg5GjyPBpsr?usp=sharing"
+
+# --- Processing rules ---
+# Rules are evaluated top-to-bottom; first match wins.
+# Each rule: pattern (regex on filename), type override, destination.
+rules:
+  - pattern: "(?i)(receipt|check|чек|квитанція)"
+    type: "receipt"
+    destination: "20_Areas/Personal/Expenses"
+
+  - pattern: "(?i)(expense|витрат|витрати)"
+    type: "expense"
+    destination: "20_Areas/Personal/Expenses"
+
+  - pattern: "(?i)(interview|інтерв)"
+    type: "note"
+    destination: "10_Projects/TreximAI/03_Team/Interviews"
+
+  - pattern: "(?i)(meeting|зустріч)"
+    type: "note"
+    destination: "20_Areas/Management"
+
+  # Default: let the AI decide
+  - pattern: ".*"
+    type: null
+    destination: null
+
+# --- Expense tracker ---
+expenses:
+  directory: "20_Areas/Personal/Expenses"
+  currency_default: "UAH"
+  categories:
+    - food
+    - transport
+    - utilities
+    - entertainment
+    - health
+    - education
+    - clothing
+    - subscriptions
+    - housing
+    - other
+
+# --- Output formatting ---
+output:
+  language: "uk"            # uk | en
+  date_format: "%Y-%m-%d"
+  frontmatter: true
+  add_wikilinks: true       # attempt to link to existing notes
+
+# --- Logging ---
+logging:
+  level: "INFO"             # DEBUG | INFO | WARNING | ERROR
+  file: null                # path to log file, null = stdout only

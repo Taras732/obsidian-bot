@@ -1,0 +1,17 @@
+.venv/
+**/__pycache__/
+**/*.pyc
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+*.bat
+*.lnk
+*.ps1
+telegram_bot/systemd/
+telegram_bot/failed_queue.json
+config.local.yaml
+README.md
+DEPLOY.md

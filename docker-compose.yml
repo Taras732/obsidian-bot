@@ -1,0 +1,35 @@
+services:
+  obsidian-bot:
+    build:
+      context: .
+      args:
+        USER_UID: "1000"
+        USER_GID: "1000"
+    image: obsidian-bot:local
+    container_name: obsidian-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Шлях vault всередині контейнера — bind mount нижче
+      VAULT_PATH: /home/bot/vault
+      # Авторство комітів бота (видно у git log → відрізняється від Paperclip-агентів і Win-користувача)
+      GIT_AUTHOR_NAME: "Obsidian Bot"
+      GIT_AUTHOR_EMAIL: "obsidian-bot@taras.local"
+      GIT_COMMITTER_NAME: "Obsidian Bot"
+      GIT_COMMITTER_EMAIL: "obsidian-bot@taras.local"
+      FAILED_QUEUE_FILE: /var/lib/obsidian-bot/failed_queue.json
+    volumes:
+      # Vault на хості (синхронізується git pull/push з GitHub Taras732/Obsidian)
+      - /home/taras/vault:/home/bot/vault:rw
+      # Persistent state (черга невдалих повідомлень)
+      - obsidian-bot-state:/var/lib/obsidian-bot
+    # Без портів — long-polling до api.telegram.org, нічого не слухає
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  obsidian-bot-state:

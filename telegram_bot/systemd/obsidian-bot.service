@@ -1,0 +1,17 @@
+[Unit]
+Description=Obsidian Inbox Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+User=taras
+WorkingDirectory=/home/taras/obsidian-vault
+EnvironmentFile=/home/taras/.env.obsidian-bot
+ExecStart=/home/taras/obsidian-bot-venv/bin/python -m telegram_bot.bot
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

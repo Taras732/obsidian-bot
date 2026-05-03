@@ -1,0 +1,8 @@
+aiogram>=3.5.0
+anthropic>=0.40.0
+pdfplumber>=0.11.0
+Pillow>=10.0.0
+python-dotenv>=1.0.0
+PyYAML>=6.0
+trafilatura>=2.0.0
+yt-dlp>=2024.0

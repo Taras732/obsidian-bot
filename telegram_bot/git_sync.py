@@ -33,14 +33,22 @@ async def _run_git(args: list[str], cwd: Path) -> str:
 
 
 async def commit_and_push(file_paths: list[Path], message: str) -> bool:
-    """Stage files, commit, pull --rebase, and push.
+    """Stage files and commit locally with a descriptive message.
+
+    NOTE: pull/push are intentionally NOT done here. This container has no ssh
+    client/key, and the host cron `vault-sync.sh` already fetches, merges and
+    pushes /home/taras/vault to origin/main every 5 minutes — it is the single
+    source of remote sync. Attempting to push from here only produced noisy
+    "cannot run ssh" errors and risked two competing pushers. We keep the local
+    commit so git history still carries the descriptive "telegram-bot: <title>"
+    message; the host cron picks it up and pushes it.
 
     Args:
         file_paths: List of absolute file paths to stage.
         message: Commit message.
 
     Returns:
-        True on success, False on failure.
+        True on success (committed or nothing to commit), False on failure.
     """
     vault_root = get_vault_path()
 
@@ -56,21 +64,12 @@ async def commit_and_push(file_paths: list[Path], message: str) -> bool:
             logger.info("Nothing to commit")
             return True
 
-        # Commit
+        # Commit locally — the host cron (vault-sync.sh) pushes to origin.
         await _run_git(["commit", "-m", f"telegram-bot: {message}"], vault_root)
 
-        # Pull rebase to handle any remote changes
-        try:
-            await _run_git(["pull", "--rebase", "origin", "main"], vault_root)
-        except GitSyncError as e:
-            logger.warning("Pull rebase failed (continuing): %s", e)
-
-        # Push
-        await _run_git(["push", "origin", "main"], vault_root)
-
-        logger.info("Git sync OK: %s", message)
+        logger.info("Committed locally (host cron will push): %s", message)
         return True
 
     except GitSyncError as e:
-        logger.error("Git sync failed: %s", e)
+        logger.error("Local commit failed: %s", e)
         return False

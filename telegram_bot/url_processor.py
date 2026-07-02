@@ -1,11 +1,27 @@
 """URL content extraction for web pages, YouTube, and TikTok."""
 
 import re
+import os
 import logging
 import asyncio
 import json
+import tempfile
+import shutil
 
 logger = logging.getLogger(__name__)
+# NOTE: compose runs this container with network_mode: host, so the host's
+# Whisper.cpp server is reachable on localhost:2022 (firewall blocks the
+# docker-bridge→host path, hence host networking — same as voice-proxy).
+
+# Local Whisper.cpp server (OpenAI-compatible endpoint). Used to transcribe
+# short videos (TikTok/Shorts) that ship no subtitles — otherwise the LLM only
+# sees title/description and produces generic filler.
+WHISPER_URL = os.environ.get(
+    "WHISPER_URL", "http://localhost:2022/v1/audio/transcriptions"
+)
+# Skip audio transcription for anything longer than this (seconds) to avoid
+# huge downloads. TikToks/Shorts are always well under this.
+WHISPER_MAX_DURATION = int(os.environ.get("WHISPER_MAX_DURATION", "900"))
 
 URL_PATTERN = re.compile(r"https?://[^\s<>\"']+")
 
@@ -128,6 +144,15 @@ def _run_ytdlp(url: str) -> dict | None:
                     if subtitles_text:
                         break
 
+            # No subtitles (typical for TikTok/Shorts) → transcribe the audio
+            # locally via Whisper so the LLM has the real spoken content.
+            transcript_source = "subtitles" if subtitles_text else ""
+            if not subtitles_text and 0 < (duration or 0) <= WHISPER_MAX_DURATION:
+                logger.info("No subtitles for %s — transcribing audio via Whisper", url)
+                subtitles_text = _transcribe_via_whisper(url)
+                if subtitles_text:
+                    transcript_source = "whisper"
+
             # Build text content
             parts = [f"Title: {title}"]
             if uploader:
@@ -159,11 +184,78 @@ def _run_ytdlp(url: str) -> dict | None:
                 "text": "\n".join(parts),
                 "url": url,
                 "has_transcript": bool(subtitles_text),
+                "transcript_source": transcript_source,
             }
 
     except Exception as e:
         logger.error("yt-dlp extraction error: %s", e)
         return None
+
+
+def _transcribe_via_whisper(url: str) -> str:
+    """Download the video's audio and transcribe it via the local Whisper.cpp
+    server. Returns plain text (empty string on any failure — never raises)."""
+    tmpdir = tempfile.mkdtemp(prefix="obot_audio_")
+    try:
+        wav = _download_audio(url, tmpdir)
+        if not wav:
+            logger.warning("Audio download failed for %s", url)
+            return ""
+        # httpx ships transitively with the anthropic SDK — no extra dependency.
+        import httpx
+
+        with open(wav, "rb") as fh:
+            resp = httpx.post(
+                WHISPER_URL,
+                files={"file": ("audio.wav", fh, "audio/wav")},
+                data={"model": "whisper-1", "response_format": "json"},
+                timeout=300,
+            )
+        resp.raise_for_status()
+        text = (resp.json().get("text") or "").strip()
+        logger.info("Whisper transcript: %d chars for %s", len(text), url)
+        return text
+    except Exception as e:
+        logger.error("Whisper transcription failed for %s: %s", url, e)
+        return ""
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _download_audio(url: str, tmpdir: str) -> str | None:
+    """Download bestaudio via yt-dlp and extract a 16kHz mono WAV (Whisper's
+    preferred input). Returns the wav path or None."""
+    import yt_dlp
+
+    outtmpl = os.path.join(tmpdir, "audio.%(ext)s")
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "format": "bestaudio/best",
+        "outtmpl": outtmpl,
+        "socket_timeout": 30,
+        "postprocessors": [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "wav"}
+        ],
+        "postprocessor_args": ["-ar", "16000", "-ac", "1"],
+    }
+    # TikTok's webpage fetch times out intermittently — retry a couple of times.
+    last_err = None
+    for attempt in range(3):
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
+            break
+        except Exception as e:
+            last_err = e
+            logger.warning("Audio download attempt %d/3 failed for %s: %s", attempt + 1, url, e)
+    else:
+        logger.error("Audio download gave up for %s: %s", url, last_err)
+        return None
+    for name in os.listdir(tmpdir):
+        if name.endswith(".wav"):
+            return os.path.join(tmpdir, name)
+    return None
 
 
 def _fetch_subtitle_text(url: str = "", data=None) -> str:

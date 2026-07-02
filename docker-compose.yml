@@ -8,6 +8,10 @@ services:
     image: obsidian-bot:local
     container_name: obsidian-bot
     restart: unless-stopped
+    # host networking: firewall блокує docker-bridge→host, тому Whisper (:2022 на хості)
+    # досяжний лише через localhost у host-мережі (той самий патерн, що й voice-proxy).
+    # Бот нічого не слухає (long-polling), тож конфлікту портів немає.
+    network_mode: host
     env_file:
       - .env
     environment:
@@ -19,6 +23,8 @@ services:
       GIT_COMMITTER_NAME: "Obsidian Bot"
       GIT_COMMITTER_EMAIL: "obsidian-bot@taras.local"
       FAILED_QUEUE_FILE: /var/lib/obsidian-bot/failed_queue.json
+      # Локальний Whisper.cpp на хості (:2022) для транскрипції TikTok/Shorts без субтитрів
+      WHISPER_URL: "http://localhost:2022/v1/audio/transcriptions"
     volumes:
       # Vault на хості (синхронізується git pull/push з GitHub Taras732/Obsidian)
       - /home/taras/vault:/home/bot/vault:rw
